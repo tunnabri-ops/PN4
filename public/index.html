@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PN4 — chess engine in your browser</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1e2127; --text: #e8e6e1; --muted: #9a968e;
+    --light: #ecdcb9; --dark: #b58863; --accent: #7fa650; --sel: #f6f669;
+    --last: rgba(255, 213, 79, .55); --check: #e05252;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 20px 12px 40px;
+  }
+  h1 { font-size: 22px; margin: 4px 0 2px; letter-spacing: .5px; }
+  h1 .tag { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .layout { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  .board-wrap { position: relative; }
+  #board {
+    display: grid; grid-template-columns: repeat(8, 1fr);
+    width: min(92vw, 520px); aspect-ratio: 1; border-radius: 6px; overflow: hidden;
+    box-shadow: 0 10px 34px rgba(0,0,0,.5); user-select: none;
+  }
+  .sq {
+    display: flex; align-items: center; justify-content: center; position: relative;
+    font-size: clamp(26px, 7.2vw, 44px); cursor: pointer; line-height: 1;
+  }
+  .sq.light { background: var(--light); } .sq.dark { background: var(--dark); }
+  .sq.sel { box-shadow: inset 0 0 0 100px rgba(246,246,105,.75); }
+  .sq.last { box-shadow: inset 0 0 0 100px var(--last); }
+  .sq.check { box-shadow: inset 0 0 0 100px rgba(224,82,82,.8); }
+  .sq .dot {
+    position: absolute; width: 30%; height: 30%; border-radius: 50%;
+    background: rgba(20, 60, 20, .35); pointer-events: none;
+  }
+  .sq .ring {
+    position: absolute; inset: 3%; border-radius: 50%;
+    border: 5px solid rgba(20, 60, 20, .35); pointer-events: none;
+  }
+  .sq .coord { position: absolute; font-size: 10px; font-weight: 600; pointer-events: none; }
+  .sq.light .coord { color: var(--dark); } .sq.dark .coord { color: var(--light); }
+  .coord.file { right: 3px; bottom: 2px; } .coord.rank { left: 3px; top: 2px; }
+  .piece-w { color: #fafafa; text-shadow: 0 1px 2px rgba(0,0,0,.75), 0 0 3px rgba(0,0,0,.6); }
+  .piece-b { color: #151515; text-shadow: 0 1px 2px rgba(255,255,255,.35); }
+  #promo {
+    position: absolute; inset: 0; background: rgba(10,10,12,.72); display: none;
+    align-items: center; justify-content: center; gap: 10px; border-radius: 6px; z-index: 5;
+  }
+  #promo button {
+    font-size: 44px; width: 72px; height: 72px; border: none; border-radius: 10px;
+    background: var(--light); cursor: pointer;
+  }
+  #promo button:hover { background: var(--sel); }
+  .panel {
+    background: var(--panel); border-radius: 10px; padding: 16px;
+    width: min(92vw, 330px); display: flex; flex-direction: column; gap: 12px;
+  }
+  #status { font-size: 16px; font-weight: 600; min-height: 22px; }
+  #eval { color: var(--muted); font-size: 13px; min-height: 18px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.ctl, select {
+    background: #2b2f37; color: var(--text); border: 1px solid #3a3f49;
+    border-radius: 7px; padding: 8px 12px; font-size: 14px; cursor: pointer;
+  }
+  button.ctl:hover { background: #353b45; }
+  button.ctl.primary { background: var(--accent); border-color: var(--accent); color: #101408; font-weight: 600; }
+  label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  #moves {
+    background: #171a1f; border-radius: 7px; padding: 10px 12px; font-size: 14px;
+    line-height: 1.7; max-height: 150px; overflow-y: auto; min-height: 52px;
+    font-variant-numeric: tabular-nums;
+  }
+  #moves .num { color: var(--muted); margin-right: 2px; }
+  textarea {
+    width: 100%; background: #171a1f; color: var(--text); border: 1px solid #3a3f49;
+    border-radius: 7px; padding: 8px; font-size: 12px; font-family: ui-monospace, monospace;
+    resize: vertical;
+  }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<h1>PN<span class="tag">4</span> chess</h1>
+<div class="sub">A complete chess engine in one JavaScript file — legal moves, alpha-beta search, no dependencies.</div>
+
+<div class="layout">
+  <div class="board-wrap">
+    <div id="board"></div>
+    <div id="promo"></div>
+  </div>
+  <div class="panel">
+    <div id="status">White to move</div>
+    <div id="eval"></div>
+    <div class="row">
+      <button class="ctl primary" id="newGame">New game</button>
+      <button class="ctl" id="undo">Undo</button>
+      <button class="ctl" id="flip">Flip board</button>
+      <button class="ctl" id="hint">Hint</button>
+    </div>
+    <div class="row">
+      <label>Play as
+        <select id="side"><option value="w">White</option><option value="b">Black</option></select>
+      </label>
+      <label>Engine depth
+        <select id="depth">
+          <option value="1">1 (easy)</option>
+          <option value="2">2</option>
+          <option value="3" selected>3</option>
+          <option value="4">4 (strong)</option>
+        </select>
+      </label>
+    </div>
+    <div id="moves"></div>
+    <div>
+      <textarea id="fenBox" rows="2" spellcheck="false" placeholder="FEN — paste a position and press Load FEN"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button class="ctl" id="loadFen">Load FEN</button>
+        <button class="ctl" id="copyFen">Copy FEN</button>
+        <button class="ctl" id="copyPgn">Copy PGN</button>
+      </div>
+    </div>
+    <div class="hint">Click a piece, then a highlighted square. The engine replies automatically.
+      Depth 4 thinks for a few seconds in complex positions.</div>
+  </div>
+</div>
+
+<script src="chess.js"></script>
+<script>
+(function () {
+  var C = window.PN4;
+  var GLYPH = { K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟' };
+  var state = C.parseFEN(C.START_FEN);
+  var humanSide = 'w';
+  var flipped = false;
+  var selected = -1;
+  var legalCache = [];
+  var history = [];      // FEN before each move
+  var sans = [];
+  var lastMove = null;
+  var thinking = false;
+
+  var boardEl = document.getElementById('board');
+  var statusEl = document.getElementById('status');
+  var evalEl = document.getElementById('eval');
+  var movesEl = document.getElementById('moves');
+  var promoEl = document.getElementById('promo');
+  var fenBox = document.getElementById('fenBox');
+
+  function gameOver() { return C.gameStatus(state).status !== 'ongoing'; }
+
+  function render() {
+    legalCache = C.legalMoves(state);
+    var status = C.gameStatus(state);
+    var checkSq = status.check ? C.findKing(state.board, state.turn === 'w') : -1;
+    var targets = {};
+    if (selected >= 0) {
+      legalCache.forEach(function (m) { if (m.from === selected) targets[m.to] = m; });
+    }
+    boardEl.innerHTML = '';
+    var ranks = flipped ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+    var files = flipped ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
+    ranks.forEach(function (rank) {
+      files.forEach(function (file) {
+        var sq = rank * 8 + file;
+        var div = document.createElement('div');
+        div.className = 'sq ' + ((file + rank) % 2 ? 'light' : 'dark');
+        if (sq === selected) div.classList.add('sel');
+        if (lastMove && (sq === lastMove.from || sq === lastMove.to)) div.classList.add('last');
+        if (sq === checkSq) div.classList.add('check');
+        var piece = state.board[sq];
+        if (piece) {
+          var span = document.createElement('span');
+          span.className = C.isWhite(piece) ? 'piece-w' : 'piece-b';
+          span.textContent = GLYPH[piece];
+          div.appendChild(span);
+        }
+        if (targets[sq]) {
+          var mark = document.createElement('div');
+          mark.className = targets[sq].captured ? 'ring' : 'dot';
+          div.appendChild(mark);
+        }
+        if (file === files[0]) {
+          var rc = document.createElement('span');
+          rc.className = 'coord rank'; rc.textContent = rank + 1;
+          div.appendChild(rc);
+        }
+        if (rank === ranks[7]) {
+          var fc = document.createElement('span');
+          fc.className = 'coord file'; fc.textContent = 'abcdefgh'[file];
+          div.appendChild(fc);
+        }
+        div.addEventListener('click', function () { onSquare(sq); });
+        boardEl.appendChild(div);
+      });
+    });
+
+    if (status.status === 'checkmate') statusEl.textContent = 'Checkmate — ' + status.winner + ' wins';
+    else if (status.status === 'stalemate') statusEl.textContent = 'Stalemate — draw';
+    else if (status.status === 'draw') statusEl.textContent = 'Draw (' + status.reason + ')';
+    else if (thinking) statusEl.textContent = 'Engine is thinking…';
+    else statusEl.textContent = (state.turn === 'w' ? 'White' : 'Black') + ' to move' + (status.check ? ' — check!' : '');
+
+    var html = '';
+    for (var i = 0; i < sans.length; i += 2) {
+      html += '<span class="num">' + (i / 2 + 1) + '.</span>' + sans[i] + ' ' + (sans[i + 1] || '') + ' ';
+    }
+    movesEl.innerHTML = html || '<span class="num">No moves yet</span>';
+    movesEl.scrollTop = movesEl.scrollHeight;
+    fenBox.value = C.toFEN(state);
+  }
+
+  function applyMove(move) {
+    history.push(C.toFEN(state));
+    sans.push(C.moveToSAN(state, move));
+    lastMove = move;
+    C.makeMove(state, move);
+    selected = -1;
+  }
+
+  function engineReply() {
+    if (gameOver() || state.turn === humanSide) { render(); return; }
+    thinking = true;
+    render();
+    setTimeout(function () {
+      var depth = Number(document.getElementById('depth').value);
+      var t0 = Date.now();
+      var best = C.findBestMove(state, { depth: depth });
+      thinking = false;
+      if (best) {
+        applyMove(best.move);
+        var ev = best.mateIn !== null
+          ? 'mate in ' + Math.abs(best.mateIn)
+          : ((best.scoreCp >= 0 ? '+' : '') + (best.scoreCp / 100).toFixed(2) + ' for the engine');
+        evalEl.textContent = 'Engine: ' + best.san + ' · eval ' + ev + ' · depth ' + best.depth +
+          ' · ' + best.nodes.toLocaleString() + ' nodes · ' + (Date.now() - t0) + ' ms';
+      }
+      render();
+    }, 30);
+  }
+
+  function onSquare(sq) {
+    if (thinking || gameOver() || state.turn !== humanSide) return;
+    if (selected >= 0) {
+      var options = legalCache.filter(function (m) { return m.from === selected && m.to === sq; });
+      if (options.length > 1) { showPromo(options); return; }
+      if (options.length === 1) {
+        applyMove(options[0]);
+        evalEl.textContent = '';
+        render();
+        engineReply();
+        return;
+      }
+    }
+    var piece = state.board[sq];
+    selected = (piece && C.isWhite(piece) === (humanSide === 'w') && sq !== selected) ? sq : -1;
+    render();
+  }
+
+  function showPromo(options) {
+    promoEl.innerHTML = '';
+    promoEl.style.display = 'flex';
+    options.forEach(function (m) {
+      var btn = document.createElement('button');
+      btn.textContent = GLYPH[m.promotion];
+      btn.className = C.isWhite(m.promotion) ? 'piece-w' : 'piece-b';
+      btn.addEventListener('click', function () {
+        promoEl.style.display = 'none';
+        applyMove(m);
+        evalEl.textContent = '';
+        render();
+        engineReply();
+      });
+      promoEl.appendChild(btn);
+    });
+  }
+
+  function newGame(fen) {
+    state = C.parseFEN(fen || C.START_FEN);
+    humanSide = document.getElementById('side').value;
+    flipped = humanSide === 'b';
+    history = []; sans = []; lastMove = null; selected = -1;
+    evalEl.textContent = '';
+    render();
+    engineReply();
+  }
+
+  document.getElementById('newGame').addEventListener('click', function () { newGame(); });
+  document.getElementById('side').addEventListener('change', function () { newGame(); });
+  document.getElementById('flip').addEventListener('click', function () { flipped = !flipped; render(); });
+  document.getElementById('undo').addEventListener('click', function () {
+    if (thinking || history.length === 0) return;
+    var steps = Math.min(2, history.length);
+    for (var i = 0; i < steps; i++) { sans.pop(); state = C.parseFEN(history.pop()); }
+    if (state.turn !== humanSide && history.length) { sans.pop(); state = C.parseFEN(history.pop()); }
+    lastMove = null; selected = -1; evalEl.textContent = '';
+    render();
+  });
+  document.getElementById('hint').addEventListener('click', function () {
+    if (thinking || gameOver() || state.turn !== humanSide) return;
+    var best = C.findBestMove(state, { depth: Number(document.getElementById('depth').value) });
+    if (best) {
+      selected = best.move.from;
+      evalEl.textContent = 'Hint: ' + best.san + ' — line: ' + best.pvSan.join(' ');
+      render();
+    }
+  });
+  document.getElementById('loadFen').addEventListener('click', function () {
+    try { newGame(fenBox.value.trim()); }
+    catch (err) { evalEl.textContent = 'Invalid FEN: ' + err.message; }
+  });
+  document.getElementById('copyFen').addEventListener('click', function () {
+    fenBox.value = C.toFEN(state);
+    fenBox.select();
+    if (navigator.clipboard) navigator.clipboard.writeText(fenBox.value);
+  });
+  document.getElementById('copyPgn').addEventListener('click', function () {
+    var status = C.gameStatus(state);
+    var result = status.status === 'checkmate' ? (status.winner === 'white' ? '1-0' : '0-1')
+      : status.status === 'ongoing' ? '*' : '1/2-1/2';
+    fenBox.value = C.exportPGN(sans, { Result: result });
+    fenBox.select();
+    if (navigator.clipboard) navigator.clipboard.writeText(fenBox.value);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
