@@ -1,0 +1,15 @@
+{
+  "name": "pn4",
+  "version": "1.0.0",
+  "description": "A complete zero-dependency chess engine in one JavaScript file: legal move generation, alpha-beta search, terminal game, web board, and an MCP server for AI agents.",
+  "main": "lib/chess.js",
+  "bin": { "pn4": "bin/pn4.js" },
+  "scripts": {
+    "test": "node --test test/pn4.test.js test/server-mcp.test.js",
+    "play": "node bin/pn4.js play",
+    "serve": "node bin/pn4.js serve"
+  },
+  "keywords": ["chess", "chess-engine", "alpha-beta", "perft", "fen", "pgn", "mcp", "zero-dependency"],
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}
